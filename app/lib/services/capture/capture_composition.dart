@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
+import 'package:omi/alfred/alfred_export_bootstrap.dart';
 import 'package:disk_space_2/disk_space_2.dart';
 import 'package:omi/services/wals/mobile_batch_buffer.dart';
 import 'package:omi/services/wals/mobile_batch_upload_hold.dart';
@@ -291,6 +292,7 @@ Future<void> _installMobileStandardBatch(CaptureProvider provider) async {
     final directory = await getApplicationDocumentsDirectory();
     final phone = ServiceManager.instance().wal.getSyncs().phone;
     await phone.walReady;
+    startAlfredWavExport(provider);
     if (provider.lifetime.isClosed) return;
     final coordinator = RecordingTransferCoordinator.instance;
     final hold = MobileBatchUploadHold(
