@@ -13,6 +13,12 @@ import 'package:omi/services/wals/wal.dart';
 const kQuietSeconds = 120;
 const kDrainCapHours = 24;
 const kBatchCapSeconds = 7200;
+
+/// While a recording is live, export its settled audio in cuts of this length.
+const kActiveCutSeconds = 600;
+
+/// A live recording with no new audio for this long (paused) exports everything settled.
+const kActiveIdleMinutes = 5;
 const kReserveBytes = 512 * 1024 * 1024;
 const kPcmBytesPerSecondEstimate = 32000;
 
@@ -123,8 +129,22 @@ PlanResult planExports({
     if (members.isEmpty) continue;
 
     final mtimes = [for (final w in members) facts[basenameOf(w)]!.mtime].whereType<DateTime>();
-    final deferred = (activeRecordingId != null && group.any((w) => w.recordingSessionId == activeRecordingId)) ||
-        group.any((w) => w.storage == WalStorage.mem) ||
+    if (activeRecordingId != null && group.any((w) => w.recordingSessionId == activeRecordingId)) {
+      // The live recording only ends on stop or disconnect; pausing keeps it open. Export its
+      // settled files now: everything once the session has gone idle, else only full cuts.
+      final settled = [
+        for (final w in members)
+          if (!young(facts[basenameOf(w)]!.mtime ?? now, quiet)) w
+      ];
+      final idle = !group.any((w) => w.storage == WalStorage.mem) &&
+          !mtimes.any((m) => young(m, const Duration(minutes: kActiveIdleMinutes)));
+      final cuts = _batch(settled.reversed, idle ? kBatchCapSeconds : kActiveCutSeconds);
+      if (!idle && cuts.isNotEmpty && cuts.last.seconds < kActiveCutSeconds) cuts.removeLast();
+      batches.addAll(cuts);
+      hasTimeDeferred = true; // the session is still open, so more audio can arrive
+      continue;
+    }
+    final deferred = group.any((w) => w.storage == WalStorage.mem) ||
         mtimes.any((m) => young(m, quiet)) ||
         (isBlock && partFileFresh) ||
         (isBlock && group.any(_onDevice) && mtimes.any((m) => young(m, const Duration(hours: kDrainCapHours))));
@@ -134,22 +154,7 @@ PlanResult planExports({
       continue;
     }
 
-    var current = <Wal>[];
-    var seconds = 0;
-    for (final w in members.reversed) {
-      final formatChanges = current.isNotEmpty &&
-          (w.sampleRate != current.last.sampleRate ||
-              w.channel != current.last.channel ||
-              _bitsPerSample(w) != _bitsPerSample(current.last));
-      if (current.isNotEmpty && (formatChanges || seconds + w.seconds > kBatchCapSeconds)) {
-        batches.add(ExportBatch(current));
-        current = [];
-        seconds = 0;
-      }
-      current.add(w);
-      seconds += w.seconds;
-    }
-    batches.add(ExportBatch(current));
+    batches.addAll(_batch(members.reversed, kBatchCapSeconds));
   }
 
   batches.sort((a, b) {
@@ -157,4 +162,26 @@ PlanResult planExports({
     return byStart != 0 ? byStart : a.name.compareTo(b.name);
   });
   return PlanResult(batches, hasTimeDeferred);
+}
+
+/// Splits [oldestFirst] into batches of at most [capSeconds], also cutting where the audio format changes.
+List<ExportBatch> _batch(Iterable<Wal> oldestFirst, int capSeconds) {
+  final out = <ExportBatch>[];
+  var current = <Wal>[];
+  var seconds = 0;
+  for (final w in oldestFirst) {
+    final formatChanges = current.isNotEmpty &&
+        (w.sampleRate != current.last.sampleRate ||
+            w.channel != current.last.channel ||
+            _bitsPerSample(w) != _bitsPerSample(current.last));
+    if (current.isNotEmpty && (formatChanges || seconds + w.seconds > capSeconds)) {
+      out.add(ExportBatch(current));
+      current = [];
+      seconds = 0;
+    }
+    current.add(w);
+    seconds += w.seconds;
+  }
+  if (current.isNotEmpty) out.add(ExportBatch(current));
+  return out;
 }

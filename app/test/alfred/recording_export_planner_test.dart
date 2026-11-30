@@ -202,12 +202,46 @@ void main() {
     ]);
   });
 
-  test('activeRecordingDeferred', () {
-    final wals = [_wal(0, 60, 'a.bin', session: 'S'), _wal(60, 60, 'b.bin', session: 'S')];
-    final r = _plan(wals, active: 'S');
-    expect(r.batches, isEmpty);
-    expect(r.hasTimeDeferred, isTrue);
-    expect(_plan(wals, active: 'other').batches, hasLength(1));
+  group('active recording', () {
+    // 25 one-minute files, oldest first; the newest [youngCount] were written just now.
+    List<Wal> live() => [for (var i = 0; i < 25; i++) _wal(i * 60, 60, 'f$i.bin', session: 'S')];
+    Map<String, FileFacts> written(List<Wal> wals, {int youngCount = 0, Duration age = const Duration(minutes: 3)}) =>
+        _facts(wals, overrides: {
+          for (var i = 0; i < wals.length; i++)
+            'f$i.bin': FileFacts(true, _now.subtract(i >= wals.length - youngCount ? Duration.zero : age)),
+        });
+
+    test('still recording: exports only full cuts of settled files', () {
+      final wals = live();
+      final r = _plan(wals, active: 'S', facts: written(wals, youngCount: 1));
+      expect(_members(r), [
+        [for (var i = 0; i < 10; i++) 'f$i.bin'],
+        [for (var i = 10; i < 20; i++) 'f$i.bin'],
+      ]);
+      expect(r.hasTimeDeferred, isTrue);
+    });
+
+    test('a mem tail holds back the partial cut', () {
+      final wals = [...live(), _wal(1500, 60, 'm.bin', session: 'S', storage: WalStorage.mem)];
+      expect(_plan(wals, active: 'S', facts: written(live(), age: const Duration(hours: 1))).batches, hasLength(2));
+    });
+
+    test('paused (idle) exports every settled file', () {
+      final wals = live();
+      final r = _plan(wals, active: 'S', facts: written(wals, age: const Duration(minutes: 6)));
+      expect(_members(r), [
+        [for (var i = 0; i < 25; i++) 'f$i.bin']
+      ]);
+      expect(r.hasTimeDeferred, isTrue);
+    });
+
+    test('under one cut and not idle: nothing yet', () {
+      final wals = [_wal(0, 60, 'a.bin', session: 'S'), _wal(60, 60, 'b.bin', session: 'S')];
+      final r = _plan(wals, active: 'S', facts: _facts(wals, mtime: _now.subtract(const Duration(minutes: 3))));
+      expect(r.batches, isEmpty);
+      expect(r.hasTimeDeferred, isTrue);
+      expect(_plan(wals, active: 'other').batches, hasLength(1));
+    });
   });
 
   test('quietRule', () {

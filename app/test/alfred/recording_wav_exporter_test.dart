@@ -579,8 +579,9 @@ void main() {
     expect((await state()).exported, {'a.bin', 'b.bin'});
   });
 
-  test('activeRecordingIsNotExportedUntilItEnds', () async {
-    final a = wal(0, 'a.bin', session: 'S1');
+  test('activeRecordingUnderOneCutWaitsUntilItEnds', () async {
+    // Settled but not idle: written 3 minutes ago, under one cut.
+    final a = wal(0, 'a.bin', session: 'S1', age: const Duration(minutes: 3));
     wals = [a];
     active = 'S1';
     final e = make();
