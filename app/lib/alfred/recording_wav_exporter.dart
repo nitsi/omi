@@ -17,6 +17,8 @@ import 'package:omi/utils/audio/wal_wav_worker.dart';
 import 'package:omi/utils/audio/wav_combiner.dart';
 import 'package:omi/utils/logger.dart';
 
+// Periodically decodes settled phone WALs and publishes them as WAVs in Recordings/OMI.
+// Persists what it exported so restarts resume without duplicates.
 typedef DecodeMember = Future<String?> Function(WalWavWorkItem item);
 
 const kTickSeconds = 60;

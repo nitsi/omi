@@ -12,6 +12,8 @@ import 'package:omi/services/services.dart';
 import 'package:omi/services/wals/wal_syncs.dart';
 import 'package:omi/utils/logger.dart';
 
+// Starts the Android WAV exporter that copies phone-held recordings to Recordings/OMI.
+// Wired from capture composition; failures are logged and never reach Omi's capture path.
 // One exporter per process; the provider is composed twice (lib/main.dart), so later calls only rebind.
 RecordingWavExporter? _exporter;
 CaptureProvider? _provider;
