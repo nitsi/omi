@@ -422,8 +422,8 @@ _FAST_FINISH_STARTED_MAX = 4096
 # Bound whole passes, not provider requests. Each pass holds a storage thread as its coordinator and
 # up to its window of five-minute chunk buffers (9.6 MB each); its chunk requests run on the shared
 # fast-finish chunk pool, which caps provider requests for the process. Short and serial passes share
-# two slots (4 buffers each); a long pass (over 20 minutes of audio) takes its own single slot (3
-# buffers), so long recordings never hold a short Finish's slot: 11 buffers, about 106 MB, per process,
+# two slots (4 buffers each); a long pass (over 20 minutes of audio) takes its own single slot (12
+# buffers), so long recordings never hold a short Finish's slot: 20 buffers, about 192 MB, per process,
 # plus at most one buffer per pool worker for a request a stopped pass left running. With
 # CONVERSATIONS_V3_FAST_FINISH_CHUNKED=off every pass is serial and holds a whole recording of up to
 # 20 minutes instead, as before.
@@ -456,13 +456,13 @@ async def _manual_finish_admitted(
     # One end-to-end budget for the pass, from here: slot wait and every provider request count.
     deadline = time.monotonic() + fast_finish.PASS_DEADLINE_SECONDS
     try:
-        if (
-            not current.get('recording')
-            or not current.get('v3_manual_end_requested')
-            or current.get(NATIVE_MANUAL_STOP)
-        ):
+        if not current.get('recording') or not current.get('v3_manual_end_requested'):
+            return
+        if current.get(NATIVE_MANUAL_STOP):
+            v3_metrics.safe_metric(lambda: fast_finish.SKIPPED.labels('native_manual_stop').inc())
             return
         if not manual_end_marker_enabled():
+            v3_metrics.safe_metric(lambda: fast_finish.SKIPPED.labels('manual_end_marker_off').inc())
             return
         single = len(units) == 1
         recording_finish = bool(current.get(FINISH_RECORDING_FIELD))
@@ -482,7 +482,7 @@ async def _manual_finish_admitted(
             if skipped is None and conversation_id in _FAST_FINISH_STARTED:
                 skipped = 'already_started'
         if skipped is not None:
-            fast_finish.SKIPPED.labels(skipped).inc()
+            v3_metrics.safe_metric(lambda: fast_finish.SKIPPED.labels(skipped).inc())
             if not single:
                 v3_metrics.BATCH_MANUAL_END.labels('multi_unit_deferred').inc()
             return

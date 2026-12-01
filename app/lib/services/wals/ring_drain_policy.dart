@@ -11,26 +11,17 @@ Future<bool> waitForRingRead(Future<bool> completion) =>
 /// Decode every complete packed frame before stamping a durable ring range.
 /// Zero bytes are padding. A nonzero overrun cannot become an empty-record
 /// proof or authorize reclaim of samples that were never written to the WAL.
-List<List<int>> decodeCustodyRingAudio(List<int> payload) {
+List<List<int>> decodeCustodyRingAudio(List<int> payload, {bool reservedLastByte = false}) {
+  // CV1 storage writers reserve the final byte. A legacy overflow marker
+  // can appear to fit exactly if its stale tail includes that byte.
+  final frameEndLimit = payload.length - (reservedLastByte ? 1 : 0);
   final frames = <List<int>>[];
   var offset = 0;
-  var padded = false;
   while (offset < payload.length) {
     final size = payload[offset++];
-    if (size == 0) {
-      padded = true;
-      continue;
-    }
+    if (size == 0) continue;
     final end = offset + size;
-    if (end > payload.length) {
-      // Pendant firmware fills the fixed 440-byte slot with frames and leaves the remainder
-      // unpadded, so the last bytes read as a frame that overruns the slot (observed: seq 31849,
-      // five 0xb8 Opus frames, then a "63-byte" 0xc0 tail with 58 bytes left). Those bytes are
-      // not audio. Drop such a tail only when it directly follows complete frames; a nonzero
-      // byte after zero padding, or a record with no complete frame, is still refused.
-      if (frames.isNotEmpty && !padded) break;
-      throw const FormatException('Incomplete packed ring frame');
-    }
+    if (end > frameEndLimit) throw const FormatException('Incomplete packed ring frame');
     frames.add(payload.sublist(offset, end));
     offset = end;
   }
