@@ -1,0 +1,8 @@
+// Instrumented tests only: upstream debug has minifyEnabled true, so R8 strips
+// AndroidJUnitRunner from the app APK while AGP omits it from the test APK.
+// Usage: ./gradlew -I ../../alfred/android/no-debug-minify.init.gradle :app:connectedDevDebugAndroidTest
+gradle.allprojects { p ->
+    p.afterEvaluate {
+        if (p.plugins.hasPlugin('com.android.application')) p.android.buildTypes.debug.minifyEnabled = false
+    }
+}
