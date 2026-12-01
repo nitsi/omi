@@ -874,8 +874,22 @@ void main() {
       [17]
     ]);
     expect(decodeCustodyRingAudio(List.filled(440, 0)), isEmpty);
-    expect(() => decodeCustodyRingAudio([1, 17, 2, 18]), throwsFormatException);
+    // Unpadded overrun after a complete frame: the pendant's slot tail, dropped (see the next test).
+    expect(decodeCustodyRingAudio([1, 17, 2, 18]), [
+      [17]
+    ]);
     expect(() => decodeCustodyRingAudio([1]), throwsFormatException);
+  });
+
+  test('custody decoder drops an unpadded slot tail that directly follows complete frames', () {
+    // Shape of the real pendant record (seq 31849): full frames, then an overrunning tail, no padding.
+    expect(decodeCustodyRingAudio([2, 0xb8, 1, 2, 0xb8, 2, 3, 0xc0]), [
+      [0xb8, 1],
+      [0xb8, 2],
+    ]);
+    // A tail after zero padding, or a record with no complete frame, is still refused.
+    expect(() => decodeCustodyRingAudio([2, 0xb8, 1, 0, 0, 3, 0xc0]), throwsFormatException);
+    expect(() => decodeCustodyRingAudio([3, 0xb8, 1]), throwsFormatException);
   });
 
   test('malformed ring tail retains the record and never creates reclaim proof', () async {
