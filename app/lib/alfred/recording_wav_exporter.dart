@@ -21,6 +21,9 @@ typedef DecodeMember = Future<String?> Function(WalWavWorkItem item);
 
 const kTickSeconds = 60;
 
+/// Batches whose decoded audio is shorter than this are not published.
+const kMinExportSeconds = 1;
+
 /// Copies phone-held recordings to `Recordings/OMI/` as WAVs (spec 01, Tick/Sweep/State).
 class RecordingWavExporter implements IWalServiceListener {
   RecordingWavExporter({
@@ -269,7 +272,12 @@ class RecordingWavExporter implements IWalServiceListener {
           await f.delete();
         } catch (_) {} // the finally sweep below retries it
       }
-      await _store.publishAudio(wav.path, name); // published or alreadyPublished: both are done
+      final meta = await WavCombiner.getMetadata(wav);
+      final bytesPerSecond = meta.sampleRate * meta.channels * meta.bitsPerSample ~/ 8;
+      // Under a second is a blip, not a recording: mark it done without publishing.
+      if (meta.dataSize >= bytesPerSecond * kMinExportSeconds) {
+        await _store.publishAudio(wav.path, name); // published or alreadyPublished: both are done
+      }
       published = true;
       _commit(state, members, batch.name);
       if (ok.length < batch.members.length) _dirty = true; // the residual is its own batch next tick

@@ -152,8 +152,9 @@ void main() {
     active = null;
     fixture = File('${tmp.path}/fixture.wav')
       ..writeAsBytesSync([
-        ...pcmWavHeader(sampleRate: 16000, channels: 1, bitsPerSample: 16, dataSize: 3200),
-        ...List.filled(3200, 0),
+        // Exactly one second: the shortest batch that publishes.
+        ...pcmWavHeader(sampleRate: 16000, channels: 1, bitsPerSample: 16, dataSize: 32000),
+        ...List.filled(32000, 0),
       ]);
   });
 
@@ -562,7 +563,8 @@ void main() {
     ];
     final bSamples = [
       [7, 8],
-      [-9, 10000, -11000, 12]
+      [-9, 10000, -11000, 12],
+      List.filled(16000, 3), // one second, so the batch clears kMinExportSeconds
     ];
     final a = wal(0, 'a.bin', codec: BleAudioCodec.pcm16, content: frames(aSamples));
     final b = wal(75, 'b.bin', codec: BleAudioCodec.pcm16, content: frames(bSamples));
@@ -594,6 +596,22 @@ void main() {
     expect(store.published, [
       exportName([a])
     ]);
+  });
+
+  test('underOneSecondIsMarkedDoneWithoutPublishing', () async {
+    fixture.writeAsBytesSync([
+      ...pcmWavHeader(sampleRate: 16000, channels: 1, bitsPerSample: 16, dataSize: 31998),
+      ...List.filled(31998, 0),
+    ]);
+    final a = wal(0, 'a.bin');
+    wals = [a];
+    final e = make();
+    await e.start();
+    await e.tick();
+    expect(store.published, isEmpty);
+    expect((await state()).exported, {'a.bin'});
+    await e.tick();
+    expect(decoded, ['a.bin'], reason: 'a skipped blip is not retried');
   });
 
   test('decodedPartsAreDeletedBeforePublish', () async {
